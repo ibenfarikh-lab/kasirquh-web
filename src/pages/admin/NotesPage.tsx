@@ -706,9 +706,15 @@ function PurchaseNoteSheet({
               <Icon name="trash" />
               {belanjaStok ? 'Batalkan' : 'Hapus'}
             </button>
-            <button className="primary" onClick={() => onUbah(note)}>
-              Ubah
-            </button>
+            {belanjaStok ? (
+              <small className="service-note">
+                Belanja stok tidak bisa diubah — batalkan lalu input ulang.
+              </small>
+            ) : (
+              <button className="primary" onClick={() => onUbah(note)}>
+                Ubah
+              </button>
+            )}
           </div>
         </div>
       ) : null}

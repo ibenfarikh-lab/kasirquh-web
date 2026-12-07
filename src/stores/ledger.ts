@@ -613,6 +613,11 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         const snap = await t.get(noteRef)
         if (!snap.exists()) throw new Error('Catatan tidak ditemukan')
         const old = snap.data() || {}
+        // A4 (lapis kedua): belanja stok tidak bisa diubah — ubah total/barang
+        // tanpa penyesuaian stok akan merusak stok produk. Batalkan lalu
+        // input ulang (Q5); lapis UI menyembunyikan tombol Ubah-nya.
+        if (String(old.source || '') === 'belanja_stok')
+          throw new Error('Belanja stok tidak bisa diubah — batalkan lalu input ulang')
         const oldTotal = Math.round(Number(old.total) || 0)
         const oldStatus = old.statusBayar === 'utang' ? 'utang' : 'lunas'
         const oldDibayar = Math.round(
