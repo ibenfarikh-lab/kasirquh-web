@@ -579,3 +579,38 @@ body[data-ui-theme="dark"] .member-card-body strong{color:#ffffff}
 
 @keyframes cart-badge-pop{0%{transform:scale(1)}35%{transform:scale(1.5)}100%{transform:scale(1)}}
 .cart-badge-pop{animation:cart-badge-pop .45s ease}
+
+.segmented.three{grid-template-columns:repeat(3,1fr)}
+.kulakan-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.kulakan-summary small,.kulakan-summary b{display:block}
+.kulakan-summary small{font-size:8px;color:var(--muted)}
+.kulakan-summary b{font-size:15px;color:var(--orange2);margin-top:2px}
+.kulakan-agen-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0}
+.kulakan-agen-head input{min-width:0;height:40px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:0 11px;font:inherit;font-size:12px}
+.supplier-list{display:grid;gap:9px}
+.supplier-card{border:1px solid var(--line);border-radius:15px;background:var(--card);padding:12px}
+.supplier-card header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.supplier-card h3{font-size:13px;margin:0}
+.supplier-card header small{font-size:9px;color:var(--muted)}
+.supplier-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.supplier-totals small,.supplier-totals b{display:block}
+.supplier-totals small{font-size:8px;color:var(--muted)}
+.supplier-totals b{font-size:12px;margin-top:2px}
+.supplier-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.supplier-actions button{height:42px;border:0;border-radius:12px;font-weight:900;font-size:11px}
+.supplier-actions .back{background:#e8e4e0;color:var(--ink)}
+.supplier-actions .primary{background:var(--orange);color:#281a11}
+.supplier-actions button[disabled]{background:#d9d2cc;color:#837c78}
+.purchase-note-pills{display:flex;gap:5px;flex:none}
+.source-pill.debt{background:#fae9e6;color:#9c4135}
+.source-pill.paid{background:#e8f4eb;color:#336b44}
+.purchase-note-debt{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:8px;margin-top:8px;font-size:11px}
+.purchase-note-debt b{color:#9c4135}
+.pay-note-btn{border:0;border-radius:10px;background:var(--orange);color:#281a11;padding:8px 12px;font-size:10px;font-weight:900}
+.ledger-pay{color:#4d8a62}
+body[data-ui-theme="dark"] .source-pill.debt{background:#402d2c;color:#ffaaa0}
+body[data-ui-theme="dark"] .source-pill.paid{background:#203c29;color:#a6dab3}
+body[data-ui-theme="dark"] .purchase-note-debt b{color:#ffaaa0}
+body[data-ui-theme="dark"] .supplier-actions .back{background:var(--card);border:1px solid var(--line);color:#fff}
+body[data-ui-theme="dark"] .supplier-actions button[disabled]{background:#3a3433;color:#837c78}
+body[data-ui-theme="dark"] .ledger-pay{color:#a6dab3}

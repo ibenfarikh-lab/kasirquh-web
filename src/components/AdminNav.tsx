@@ -6,14 +6,14 @@ const TABS = [
   { to: '/admin', label: 'Beranda', icon: 'home', end: true },
   { to: '/admin/kasir', label: 'Kasir', icon: 'cash' },
   { to: '/admin/pesanan', label: 'Inbox', icon: 'list', badge: true },
-  { to: '/admin/catatan', label: 'Catatan', icon: 'note' },
+  { to: '/admin/kulakan', label: 'Kulakan', icon: 'note' },
   { to: '/admin/menu', label: 'Menu', icon: 'grid' },
 ]
 
 export default function AdminNav() {
   const { pathname } = useLocation()
   const unread = useInboxUnread()
-  const MAIN_TABS = ['/admin', '/admin/kasir', '/admin/pesanan', '/admin/catatan', '/admin/menu']
+  const MAIN_TABS = ['/admin', '/admin/kasir', '/admin/pesanan', '/admin/kulakan', '/admin/menu']
   if (!MAIN_TABS.includes(pathname)) return null
   return (
     <nav className="bottom-nav" aria-label="Navigasi admin">

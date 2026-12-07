@@ -45,7 +45,7 @@ import InboxPage from './pages/admin/InboxPage'
 import OnlinePage from './pages/admin/OnlinePage'
 import DataPage from './pages/admin/DataPage'
 import ReportsPage from './pages/admin/ReportsPage'
-import NotesPage from './pages/admin/NotesPage'
+import KulakanPage from './pages/admin/KulakanPage'
 import BookkeepingPage from './pages/admin/BookkeepingPage'
 import MenuPage from './pages/admin/MenuPage'
 import ProductsPage from './pages/admin/ProductsPage'
@@ -232,7 +232,8 @@ export default function App() {
           <Route path="online" element={<OnlinePage />} />
           <Route path="data" element={<DataPage />} />
           <Route path="laporan" element={<ReportsPage />} />
-          <Route path="catatan" element={<NotesPage />} />
+          <Route path="catatan" element={<Navigate to="/admin/kulakan" replace />} />
+          <Route path="kulakan" element={<KulakanPage />} />
           <Route path="pembukuan" element={<BookkeepingPage />} />
           <Route path="menu" element={<MenuPage />} />
           <Route path="produk" element={<ProductsPage />} />

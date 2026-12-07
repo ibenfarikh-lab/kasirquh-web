@@ -37,6 +37,9 @@ interface RestockItem {
 
 interface PendingRestock {
   supplier: string
+  supplierId: string
+  caraBayar: 'tunai' | 'utang'
+  dibayar: number
   items: RestockItem[]
   total: number
   automaticTotal: number
@@ -60,17 +63,27 @@ function taskData(t: StockTask): {
   return { price, content, packs, qtyPcs, unitCost, lineTotal: price * packs }
 }
 
-export default function StockShoppingPage() {
+export function StockShoppingView({
+  onSaved,
+  onAddSupplier,
+  onBack,
+}: {
+  onSaved?: () => void
+  onAddSupplier?: () => void
+  onBack?: () => void
+}) {
   useAdminBoot()
-  const navigate = useNavigate()
   const products = useProductsStore((s) => s.products)
   const journalEntries = useLocalAdminStore((s) => s.journalEntries)
+  const suppliers = useLocalAdminStore((s) => s.suppliers)
   const lowStockThreshold = useLocalAdminStore((s) => s.lowStockThreshold)
   const setLowStockThreshold = useLocalAdminStore((s) => s.setLowStockThreshold)
 
   const [tasks, setTasks] = useState<StockTask[]>([])
   const [threshold, setThreshold] = useState(lowStockThreshold)
-  const [supplier, setSupplier] = useState('')
+  const [supplierId, setSupplierId] = useState('')
+  const [caraBayar, setCaraBayar] = useState<'tunai' | 'utang'>('tunai')
+  const [dibayarText, setDibayarText] = useState('')
   const [spend, setSpend] = useState('')
   const [spendManual, setSpendManual] = useState(false)
   const [newName, setNewName] = useState('')
@@ -97,7 +110,9 @@ export default function StockShoppingPage() {
   const doneTasks = tasks.filter((t) => t.done)
   const autoTotal = doneTasks.reduce((s, t) => s + taskData(t).lineTotal, 0)
   const spendTotal = spendManual ? numericValue(spend) : autoTotal
-  const warnBalance = spendTotal > 0 && spendTotal > balance
+  const dibayarAwal = caraBayar === 'utang' ? Math.min(numericValue(dibayarText), spendTotal) : spendTotal
+  const cashOut = caraBayar === 'tunai' ? spendTotal : dibayarAwal
+  const warnBalance = cashOut > 0 && cashOut > balance
 
   const updateTask = (key: string, patch: Partial<StockTask>) =>
     setTasks((ts) => ts.map((t) => (t.key === key ? { ...t, ...patch } : t)))
@@ -165,9 +180,9 @@ export default function StockShoppingPage() {
       toast('Tandai minimal satu barang sudah dibeli')
       return
     }
-    const cleanSupplier = supplier.replace(/[<>]/g, '').trim()
-    if (!cleanSupplier) {
-      toast('Isi nama supplier')
+    const agen = suppliers.find((s) => s.id === supplierId)
+    if (!agen) {
+      toast('Pilih agen dari daftar')
       return
     }
     const invalid = done.find((t) => {
@@ -200,33 +215,42 @@ export default function StockShoppingPage() {
       toast('Total belanja belum terisi')
       return
     }
-    setPending({ supplier: cleanSupplier, items, total, automaticTotal })
+    setPending({
+      supplier: agen.name,
+      supplierId: agen.id,
+      caraBayar,
+      dibayar: caraBayar === 'utang' ? dibayarAwal : total,
+      items,
+      total,
+      automaticTotal,
+    })
     setSummaryOpen(true)
   }
 
   const reset = () => {
     setTasks([])
-    setSupplier('')
+    setSupplierId('')
+    setCaraBayar('tunai')
+    setDibayarText('')
     setSpend('')
     setSpendManual(false)
     setPending(null)
     setSummaryOpen(false)
   }
 
-  const backToMenu = () => navigate('/admin/menu')
-
   return (
-    <div className="admin-screen">
-      <div className="subview admin-page active">
-        <div className="admin-page-head">
-          <span>
-            <small>Terhubung ke Data Produk</small>
-            <h2>Belanja Stok</h2>
-          </span>
-          <button className="ghost" onClick={backToMenu} aria-label="Kembali ke Menu">
+    <div className="subview admin-page active">
+      <div className="admin-page-head">
+        <span>
+          <small>Terhubung ke Data Produk</small>
+          <h2>Belanja Stok</h2>
+        </span>
+        {onBack ? (
+          <button className="ghost" onClick={onBack} aria-label="Kembali ke Menu">
             {'‹ Kembali'}
           </button>
-        </div>
+        ) : null}
+      </div>
         <section className="low-stock-panel" aria-labelledby="lowStockTitle">
           <div className="stock-suggestion-head">
             <span>
@@ -371,11 +395,26 @@ export default function StockShoppingPage() {
           <button onClick={addManual}>Tambah</button>
         </div>
         <div className="stock-note-fields">
-          <input
-            placeholder="Nama supplier"
-            value={supplier}
-            onChange={(e) => setSupplier(e.target.value)}
-          />
+          <select
+            aria-label="Pilih agen"
+            value={supplierId}
+            onChange={(e) => {
+              if (e.target.value === '__baru__') {
+                setSupplierId('')
+                if (onAddSupplier) onAddSupplier()
+                return
+              }
+              setSupplierId(e.target.value)
+            }}
+          >
+            <option value="">Pilih agen…</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+            {onAddSupplier ? <option value="__baru__">＋ Tambah agen baru…</option> : null}
+          </select>
           <div className="stock-total-wrap">
             <label htmlFor="stockSpend">Total akhir</label>
             <div className="stock-total-input">
@@ -393,8 +432,47 @@ export default function StockShoppingPage() {
             </div>
           </div>
         </div>
+        <div className="form-stack">
+          <label>Cara bayar</label>
+          <div className="segmented">
+            <button
+              type="button"
+              className={caraBayar === 'tunai' ? 'active' : ''}
+              onClick={() => setCaraBayar('tunai')}
+            >
+              Tunai
+            </button>
+            <button
+              type="button"
+              className={caraBayar === 'utang' ? 'active' : ''}
+              onClick={() => setCaraBayar('utang')}
+            >
+              Utang
+            </button>
+          </div>
+          {caraBayar === 'utang' ? (
+            <>
+              <label htmlFor="stockPaidInput">Dibayar di awal (opsional)</label>
+              <input
+                id="stockPaidInput"
+                inputMode="numeric"
+                placeholder="0 bila belum dibayar sama sekali"
+                value={dibayarText}
+                onChange={(e) => setDibayarText(e.target.value.replace(/[^\d]/g, ''))}
+              />
+              <small className="service-note">
+                Utang: barang tetap masuk rak dan modal/harga ikut berubah, tapi kas tidak
+                berkurang sampai dibayar. Catatan otomatis muncul di Catatan Belanja.
+              </small>
+            </>
+          ) : (
+            <small className="service-note">
+              Tunai: kas berkurang sebesar total dan masuk Pembukuan.
+            </small>
+          )}
+        </div>
         <div className="stock-warning" hidden={!warnBalance}>
-          Saldo kas kurang {money(spendTotal - balance)}. Simpan tetap bisa dilanjutkan.
+          Saldo kas kurang {money(cashOut - balance)}. Simpan tetap bisa dilanjutkan.
         </div>
         <button className="take-note-btn" onClick={takeNote}>
           <Icon name="download" /> Ambil Catatan
@@ -402,7 +480,6 @@ export default function StockShoppingPage() {
         <p className="service-note">
           Sebelum disimpan, modal, harga jual, stok, dan total akan diperiksa di layar ringkasan.
         </p>
-      </div>
       <StockSummarySheet
         open={summaryOpen}
         pending={pending}
@@ -410,9 +487,18 @@ export default function StockShoppingPage() {
         onBack={() => setSummaryOpen(false)}
         onSaved={() => {
           reset()
-          backToMenu()
+          if (onSaved) onSaved()
         }}
       />
+    </div>
+  )
+}
+
+export default function StockShoppingPage() {
+  const navigate = useNavigate()
+  return (
+    <div className="admin-screen">
+      <StockShoppingView onBack={() => navigate('/admin/menu')} onSaved={() => navigate('/admin/menu')} />
       <AdminNav />
     </div>
   )
@@ -491,7 +577,10 @@ function StockSummarySheet({
   }, [open, pending])
 
   if (!pending) return null
-  const after = balance - pending.total
+  const tunai = pending.caraBayar !== 'utang'
+  const cashOut = tunai ? pending.total : pending.dibayar
+  const after = balance - cashOut
+  const sisaHutang = tunai ? 0 : pending.total - pending.dibayar
 
   const save = () => {
     const invalidIdx = pending.items.findIndex((_, i) => !numericValue(salePrices[i] || ''))
@@ -502,6 +591,7 @@ function StockSummarySheet({
     setSaving(true)
     saveRestock({
       supplier: pending.supplier,
+      supplierId: pending.supplierId,
       items: pending.items.map((it, i) => ({
         productId: it.productId,
         name: it.name,
@@ -512,10 +602,19 @@ function StockSummarySheet({
         salePrice: numericValue(salePrices[i]),
       })),
       total: pending.total,
+      caraBayar: pending.caraBayar,
+      dibayar: pending.dibayar,
     })
       .then(() => {
         onSaved()
-        toast(pending.items.length + ' produk masuk stok · kas & Pembukuan diperbarui')
+        toast(
+          tunai
+            ? pending.items.length + ' produk masuk stok · kas & Pembukuan diperbarui'
+            : pending.items.length +
+                ' produk masuk stok · hutang ' +
+                money(sisaHutang) +
+                ' tercatat, kas tidak berkurang',
+        )
       })
       .catch((error: unknown) => {
         const e = error as { code?: string; message?: string }
@@ -587,9 +686,25 @@ function StockSummarySheet({
       </div>
       <div className="restock-summary-foot">
         <div>
-          <span>Supplier</span>
+          <span>Agen</span>
           <b>{pending.supplier}</b>
         </div>
+        <div>
+          <span>Cara bayar</span>
+          <b>{tunai ? 'Tunai' : 'Utang'}</b>
+        </div>
+        {!tunai && pending.dibayar > 0 ? (
+          <div>
+            <span>Dibayar di awal</span>
+            <b>{money(pending.dibayar)}</b>
+          </div>
+        ) : null}
+        {!tunai ? (
+          <div>
+            <span>Sisa hutang</span>
+            <b>{money(sisaHutang)}</b>
+          </div>
+        ) : null}
         <div className="final">
           <span>Total akhir</span>
           <b>{money(pending.total)}</b>
@@ -599,7 +714,7 @@ function StockSummarySheet({
           <b className={after < 0 ? 'cash-negative' : undefined}>{money(after)}</b>
         </div>
       </div>
-      <div className="stock-warning" hidden={pending.total <= balance}>
+      <div className="stock-warning" hidden={cashOut <= balance}>
         Saldo kas kurang. Simpan tetap bisa dilanjutkan dan saldo akan tampil merah di Pembukuan.
       </div>
       <div className="summary-actions">

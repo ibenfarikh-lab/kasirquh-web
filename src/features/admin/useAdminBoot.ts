@@ -23,7 +23,7 @@ export function adminRoute(view: string): string {
     dashboard: '/admin',
     kasir: '/admin/kasir',
     pesanan: '/admin/pesanan',
-    note: '/admin/catatan',
+    note: '/admin/kulakan',
     menu: '/admin/menu',
     online: '/admin/online',
     data: '/admin/data',
