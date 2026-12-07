@@ -8,7 +8,7 @@ import {
   shiftDateKey,
 } from '../../features/admin/localAdmin'
 import { money, numericValue, formatPurchaseDate } from '../../lib/format'
-import { isLegacyNote, tagBayar } from '../../lib/kulakan'
+import { agenTerkunci, alasanBlokirHapus, isLegacyNote, tagBayar } from '../../lib/kulakan'
 import { Icon, Sheet, toast } from '../../components/ui'
 import type { StockNote, Supplier } from '../../types'
 
@@ -25,19 +25,14 @@ export default function CatatanBelanjaView({
 
   const products = useProductsStore((s) => s.products)
   const purchaseNotes = useLocalAdminStore((s) => s.purchaseNotes)
-  const suppliers = useLocalAdminStore((s) => s.suppliers)
   const activePurchaseDate = useLocalAdminStore((s) => s.activePurchaseDate)
   const setActivePurchaseDate = useLocalAdminStore((s) => s.setActivePurchaseDate)
   const loadStockNotes = useLocalAdminStore((s) => s.loadStockNotes)
-  const addManualPurchaseNote = useLocalAdminStore((s) => s.addManualPurchaseNote)
 
   const [editing, setEditing] = useState<{ date: string; id: string } | null>(null)
-  const [supplierId, setSupplierId] = useState('')
-  const [caraBayar, setCaraBayar] = useState<'tunai' | 'utang'>('tunai')
-  const [dibayarText, setDibayarText] = useState('')
-  const [itemsText, setItemsText] = useState('')
-  const [totalText, setTotalText] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [formSheet, setFormSheet] = useState<
+    { kind: 'tambah' } | { kind: 'ubah'; date: string; id: string } | null
+  >(null)
 
   useEffect(() => {
     loadStockNotes(activePurchaseDate).catch(() => {})
@@ -55,50 +50,6 @@ export default function CatatanBelanjaView({
     setActivePurchaseDate(next)
   }
 
-  const addNote = () => {
-    const agen = suppliers.find((s) => s.id === supplierId)
-    const items = itemsText
-      .split(/\n|,/)
-      .map((x) => x.replace(/[<>]/g, '').trim())
-      .filter(Boolean)
-    const total = numericValue(totalText)
-    if (!agen || !items.length || !total) {
-      toast('Pilih agen, lengkapi daftar barang, dan total')
-      return
-    }
-    const dibayarAwal =
-      caraBayar === 'utang' ? Math.min(numericValue(dibayarText), total) : total
-    setSaving(true)
-    addManualPurchaseNote({
-      supplier: agen.name,
-      supplierId: agen.id,
-      items,
-      total,
-      caraBayar,
-      dibayar: dibayarAwal,
-    })
-      .then(() => {
-        setSupplierId('')
-        setCaraBayar('tunai')
-        setDibayarText('')
-        setItemsText('')
-        setTotalText('')
-        if (onSaved) onSaved()
-        toast(
-          caraBayar === 'tunai'
-            ? 'Catatan disimpan · kas & Pembukuan diperbarui'
-            : 'Catatan disimpan · hutang ' +
-                money(total - dibayarAwal) +
-                ' tercatat, kas tidak berkurang',
-        )
-      })
-      .catch((error: unknown) => {
-        const e = error as { code?: string; message?: string }
-        if (!e || e.code !== 'OFFLINE') toast(e && e.message ? e.message : 'Penyimpanan gagal')
-      })
-      .finally(() => setSaving(false))
-  }
-
   return (
     <div id="noteView" className="subview admin-note-page active">
       <div className="admin-page-head">
@@ -106,6 +57,9 @@ export default function CatatanBelanjaView({
           <small>Kulakan per tanggal</small>
           <h2>Catatan Belanja</h2>
         </span>
+        <button className="add-product-btn" onClick={() => setFormSheet({ kind: 'tambah' })}>
+          ＋ Catatan
+        </button>
       </div>
       <section className="capital-card stock-value-card" aria-label="Nilai stok">
         <div className="capital-head">
@@ -221,141 +175,143 @@ export default function CatatanBelanjaView({
           <div className="purchase-empty">Belum ada catatan belanja pada tanggal ini.</div>
         )}
       </div>
-      <div className="purchase-form">
-        <b>Tambah catatan</b>
-        <div className="form-stack">
-          <label htmlFor="purchaseSupplierSelect">Agen</label>
-          <select
-            id="purchaseSupplierSelect"
-            value={supplierId}
-            onChange={(e) => {
-              if (e.target.value === '__baru__') {
-                setSupplierId('')
-                onAddSupplier()
-                return
-              }
-              setSupplierId(e.target.value)
-            }}
-          >
-            <option value="">Pilih agen…</option>
-            {suppliers.map((s: Supplier) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-            <option value="__baru__">＋ Tambah agen baru…</option>
-          </select>
-          <label htmlFor="purchaseItemsInput">Barang yang dibeli</label>
-          <textarea
-            id="purchaseItemsInput"
-            placeholder="Satu barang per baris, contoh: Minyak 2 dus"
-            value={itemsText}
-            onChange={(e) => setItemsText(e.target.value)}
-          />
-          <label htmlFor="purchaseTotalInput">Total habis</label>
-          <input
-            id="purchaseTotalInput"
-            inputMode="numeric"
-            placeholder="Contoh: 725.000"
-            value={totalText}
-            onChange={(e) => setTotalText(e.target.value.replace(/[^\d]/g, ''))}
-          />
-          <label>Cara bayar</label>
-          <div className="segmented">
-            <button
-              type="button"
-              className={caraBayar === 'tunai' ? 'active' : ''}
-              onClick={() => setCaraBayar('tunai')}
-            >
-              Tunai
-            </button>
-            <button
-              type="button"
-              className={caraBayar === 'utang' ? 'active' : ''}
-              onClick={() => setCaraBayar('utang')}
-            >
-              Utang
-            </button>
-          </div>
-          {caraBayar === 'utang' ? (
-            <>
-              <label htmlFor="purchasePaidInput">Dibayar di awal (opsional)</label>
-              <input
-                id="purchasePaidInput"
-                inputMode="numeric"
-                placeholder="0 bila belum dibayar sama sekali"
-                value={dibayarText}
-                onChange={(e) => setDibayarText(e.target.value.replace(/[^\d]/g, ''))}
-              />
-              <small className="service-note">
-                Tunai: kas berkurang sebesar total dan masuk Pembukuan. Utang: kas belum
-                berkurang, yang tercatat hutang ke agen — bisa dilunasi atau dicicil nanti.
-              </small>
-            </>
-          ) : (
-            <small className="service-note">
-              Tunai: kas berkurang sebesar total dan masuk Pembukuan.
-            </small>
-          )}
-        </div>
-        <button className="primary-wide" disabled={saving} onClick={addNote}>
-          {saving ? 'Menyimpan…' : 'Simpan Catatan Belanja'}
-        </button>
-      </div>
-      <PurchaseNoteSheet editing={editing} onClose={() => setEditing(null)} onPayNote={onPayNote} onSaved={onSaved} />
+      {formSheet ? (
+        <PurchaseNoteFormSheet
+          key={formSheet.kind + (formSheet.kind === 'ubah' ? formSheet.id : 'baru')}
+          mode={formSheet.kind}
+          note={
+            formSheet.kind === 'ubah'
+              ? (purchaseNotes[formSheet.date] || []).find((n) => n.id === formSheet.id)
+              : undefined
+          }
+          date={formSheet.kind === 'ubah' ? formSheet.date : activePurchaseDate}
+          onClose={() => setFormSheet(null)}
+          onSaved={() => {
+            setFormSheet(null)
+            if (onSaved) onSaved()
+          }}
+          onAddSupplier={onAddSupplier}
+        />
+      ) : null}
+      <PurchaseNoteSheet
+        editing={editing}
+        onClose={() => setEditing(null)}
+        onPayNote={onPayNote}
+        onSaved={onSaved}
+        onUbah={(note) => {
+          if (editing) setFormSheet({ kind: 'ubah', date: editing.date, id: note.id })
+          setEditing(null)
+        }}
+      />
     </div>
   )
 }
 
-type Mode = 'detail' | 'edit' | 'delete'
+type Mode = 'detail' | 'delete'
 
-function PurchaseNoteSheet({
-  editing,
+interface FormRow {
+  name: string
+  qty: string
+  productId?: string
+  qtyPcs?: number
+  oldCost?: number
+  oldPrice?: number
+}
+
+function PurchaseNoteFormSheet({
+  mode,
+  note,
+  date,
   onClose,
-  onPayNote,
   onSaved,
+  onAddSupplier,
 }: {
-  editing: { date: string; id: string } | null
+  mode: 'tambah' | 'ubah'
+  note?: StockNote
+  date: string
   onClose: () => void
-  onPayNote: (note: StockNote) => void
-  onSaved?: () => void
+  onSaved: () => void
+  onAddSupplier: () => void
 }) {
-  const purchaseNotes = useLocalAdminStore((s) => s.purchaseNotes)
   const suppliers = useLocalAdminStore((s) => s.suppliers)
+  const addManualPurchaseNote = useLocalAdminStore((s) => s.addManualPurchaseNote)
   const updateStockNote = useLocalAdminStore((s) => s.updateStockNote)
-  const deleteStockNote = useLocalAdminStore((s) => s.deleteStockNote)
   const loadStockNotes = useLocalAdminStore((s) => s.loadStockNotes)
 
-  const [mode, setMode] = useState<Mode>('detail')
-  const [supplierId, setSupplierId] = useState('')
-  const [rows, setRows] = useState<{ name: string; qty: string }[]>([])
-  const [totalText, setTotalText] = useState('')
+  const isNew = mode === 'tambah'
+  const [supplierId, setSupplierId] = useState(isNew ? '' : note?.supplierId || '')
+  const [caraBayar, setCaraBayar] = useState<'tunai' | 'utang'>('tunai')
+  const [dibayarText, setDibayarText] = useState('')
+  const [itemsText, setItemsText] = useState('')
+  const [rows, setRows] = useState<FormRow[]>(
+    isNew || !note
+      ? []
+      : note.items.map((it) => ({
+          ...purchaseItemParts(it),
+          productId: it.productId,
+          qtyPcs: it.qtyPcs,
+          oldCost: it.oldCost,
+          oldPrice: it.oldPrice,
+        })),
+  )
+  const [totalText, setTotalText] = useState(isNew || !note ? '' : String(note.total))
   const [busy, setBusy] = useState(false)
 
-  const note: StockNote | undefined = editing
-    ? (purchaseNotes[editing.date] || []).find((n) => n.id === editing.id)
-    : undefined
+  if (!isNew && !note) return null
+  const legacy = note ? isLegacyNote(note) : false
+  const kunciAgen = note ? agenTerkunci(note) : false
 
-  useEffect(() => {
-    if (editing && note) {
-      setMode('detail')
-      setSupplierId(note.supplierId || '')
-      setRows(note.items.map((it) => purchaseItemParts(it)))
-      setTotalText(String(note.total))
-      setBusy(false)
+  const fail = (error: unknown, fallback: string) => {
+    const e = error as { code?: string; message?: string }
+    if (!e || e.code !== 'OFFLINE') toast(e && e.message ? e.message : fallback)
+  }
+
+  const saveTambah = () => {
+    const agen = suppliers.find((s) => s.id === supplierId)
+    const items = itemsText
+      .split(/\n|,/)
+      .map((x) => x.replace(/[<>]/g, '').trim())
+      .filter(Boolean)
+    const total = numericValue(totalText)
+    if (!agen || !items.length || !total) {
+      toast('Pilih agen, lengkapi daftar barang, dan total')
+      return
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing?.id, editing?.date])
+    const dibayarAwal =
+      caraBayar === 'utang' ? Math.min(numericValue(dibayarText), total) : total
+    setBusy(true)
+    addManualPurchaseNote({
+      supplier: agen.name,
+      supplierId: agen.id,
+      items,
+      total,
+      caraBayar,
+      dibayar: dibayarAwal,
+    })
+      .then(() => {
+        onSaved()
+        toast(
+          caraBayar === 'tunai'
+            ? 'Catatan disimpan · kas & Pembukuan diperbarui'
+            : 'Catatan disimpan · hutang ' +
+                money(total - dibayarAwal) +
+                ' tercatat, kas tidak berkurang',
+        )
+      })
+      .catch((error: unknown) => fail(error, 'Penyimpanan gagal'))
+      .finally(() => setBusy(false))
+  }
 
-  if (!note || !editing) return null
-
-  const legacy = isLegacyNote(note)
-
-  const saveEdit = () => {
+  const saveUbah = () => {
+    if (!note) return
     const agen = suppliers.find((s) => s.id === supplierId)
     const items = rows.map((r) => ({
       name: r.name.replace(/[<>]/g, '').trim(),
       qty: r.qty.replace(/[<>]/g, '').trim(),
+      productId: r.productId,
+      qtyPcs: r.qtyPcs,
+      oldCost: r.oldCost,
+      oldPrice: r.oldPrice,
     }))
     const total = numericValue(totalText)
     if (!agen) {
@@ -383,33 +339,266 @@ function PurchaseNoteSheet({
       total,
     })
       .then(() => {
-        loadStockNotes(editing.date).catch(() => {})
-        if (onSaved) onSaved()
-        setMode('detail')
+        loadStockNotes(date).catch(() => {})
+        onSaved()
         toast(
           legacy
             ? 'Arsip catatan diperbarui · stok dan keuangan tetap'
-            : 'Catatan diperbarui · Pembukuan & hutang disesuaikan',
+            : 'Catatan diperbarui · jurnal lama dibalik, Pembukuan & hutang disesuaikan',
         )
       })
-      .catch((error: unknown) => {
-        const e = error as { code?: string; message?: string }
-        if (!e || e.code !== 'OFFLINE') toast(e && e.message ? e.message : 'Simpan arsip gagal')
-      })
+      .catch((error: unknown) => fail(error, 'Simpan arsip gagal'))
       .finally(() => setBusy(false))
   }
 
+  return (
+    <Sheet open onClose={onClose} sheetClassName="sheet feature-sheet">
+      <div className="sheet-top">
+        <div>
+          <small className="page-kicker">
+            {isNew ? 'Catatan belanja baru' : 'Ubah arsip belanja'}
+          </small>
+          <h2>{isNew ? 'Tambah Catatan' : 'Ubah Catatan'}</h2>
+        </div>
+        <button className="sheet-close" onClick={onClose} aria-label="Tutup formulir catatan">
+          ×
+        </button>
+      </div>
+      {note && !isNew ? (
+        <div className="purchase-detail-meta">
+          <span className="purchase-note-pills">
+            <span className="source-pill">
+              {note.source === 'impor' ? 'Impor' : note.source}
+            </span>
+            <span
+              className={'source-pill ' + (note.statusBayar === 'utang' ? 'debt' : 'paid')}
+            >
+              {tagBayar(note)}
+            </span>
+          </span>
+          <small>Arsip transaksi</small>
+        </div>
+      ) : null}
+      <div className="form-stack">
+        <label htmlFor="purchaseFormSupplier">Agen</label>
+        <select
+          id="purchaseFormSupplier"
+          value={supplierId}
+          disabled={!isNew && kunciAgen}
+          onChange={(e) => {
+            if (e.target.value === '__baru__') {
+              setSupplierId('')
+              onAddSupplier()
+              return
+            }
+            setSupplierId(e.target.value)
+          }}
+        >
+          <option value="">Pilih agen…</option>
+          {suppliers.map((s: Supplier) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+          {isNew ? <option value="__baru__">＋ Tambah agen baru…</option> : null}
+        </select>
+        {kunciAgen ? (
+          <small className="service-note">
+            Agen dikunci — catatan ini sudah ada pembayaran.
+          </small>
+        ) : null}
+        {isNew ? (
+          <>
+            <label htmlFor="purchaseFormItems">Barang yang dibeli</label>
+            <textarea
+              id="purchaseFormItems"
+              placeholder="Satu barang per baris, contoh: Minyak 2 dus"
+              value={itemsText}
+              onChange={(e) => setItemsText(e.target.value)}
+            />
+          </>
+        ) : (
+          <>
+            <label>Daftar barang</label>
+            <div className="purchase-edit-rows">
+              {rows.map((row, i) => (
+                <div className="purchase-edit-row" key={i}>
+                  <input
+                    className="purchase-edit-name"
+                    placeholder="Nama barang"
+                    aria-label="Nama barang"
+                    value={row.name}
+                    onChange={(e) =>
+                      setRows((rs) =>
+                        rs.map((r, j) => (j === i ? { ...r, name: e.target.value } : r)),
+                      )
+                    }
+                  />
+                  <input
+                    className="purchase-edit-qty"
+                    placeholder="Jumlah"
+                    aria-label="Jumlah barang"
+                    value={row.qty}
+                    onChange={(e) =>
+                      setRows((rs) =>
+                        rs.map((r, j) => (j === i ? { ...r, qty: e.target.value } : r)),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    aria-label="Hapus baris barang"
+                    onClick={() => {
+                      if (rows.length === 1) {
+                        toast('Minimal satu barang')
+                        return
+                      }
+                      setRows((rs) => rs.filter((_, j) => j !== i))
+                    }}
+                  >
+                    <Icon name="trash" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="purchase-add-row"
+              onClick={() => setRows((rs) => [...rs, { name: '', qty: '' }])}
+            >
+              + Tambah baris barang
+            </button>
+          </>
+        )}
+        <label htmlFor="purchaseFormTotal">Total belanja</label>
+        <input
+          id="purchaseFormTotal"
+          inputMode="numeric"
+          placeholder={isNew ? 'Contoh: 725.000' : undefined}
+          value={totalText}
+          onChange={(e) => setTotalText(e.target.value.replace(/[^\d]/g, ''))}
+        />
+        {isNew ? (
+          <>
+            <label>Cara bayar</label>
+            <div className="segmented">
+              <button
+                type="button"
+                className={caraBayar === 'tunai' ? 'active' : ''}
+                onClick={() => setCaraBayar('tunai')}
+              >
+                Tunai
+              </button>
+              <button
+                type="button"
+                className={caraBayar === 'utang' ? 'active' : ''}
+                onClick={() => setCaraBayar('utang')}
+              >
+                Utang
+              </button>
+            </div>
+            {caraBayar === 'utang' ? (
+              <>
+                <label htmlFor="purchaseFormPaid">Dibayar di awal (opsional)</label>
+                <input
+                  id="purchaseFormPaid"
+                  inputMode="numeric"
+                  placeholder="0 bila belum dibayar sama sekali"
+                  value={dibayarText}
+                  onChange={(e) => setDibayarText(e.target.value.replace(/[^\d]/g, ''))}
+                />
+                <small className="service-note">
+                  Tunai: kas berkurang sebesar total dan masuk Pembukuan. Utang: kas belum
+                  berkurang, yang tercatat hutang ke agen — bisa dilunasi atau dicicil nanti.
+                </small>
+              </>
+            ) : (
+              <small className="service-note">
+                Tunai: kas berkurang sebesar total dan masuk Pembukuan.
+              </small>
+            )}
+          </>
+        ) : (
+          <div className="purchase-archive-note">
+            <Icon name="alert" />
+            <span>
+              {legacy
+                ? 'Menyimpan edit tidak mengubah ulang Pembukuan atau stok produk.'
+                : 'Menyimpan edit membalikkan jurnal lama lalu menulis yang baru, dan sisa hutang dihitung ulang. Cara bayar tidak bisa diubah di sini — hapus lalu buat ulang bila cara bayarnya salah.'}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="purchase-edit-actions">
+        <button className="back" onClick={onClose}>
+          Batal
+        </button>
+        <button className="primary" disabled={busy} onClick={isNew ? saveTambah : saveUbah}>
+          {busy ? 'Menyimpan…' : isNew ? 'Simpan Catatan Belanja' : 'Simpan Perubahan'}
+        </button>
+      </div>
+    </Sheet>
+  )
+}
+
+function PurchaseNoteSheet({
+  editing,
+  onClose,
+  onPayNote,
+  onSaved,
+  onUbah,
+}: {
+  editing: { date: string; id: string } | null
+  onClose: () => void
+  onPayNote: (note: StockNote) => void
+  onSaved?: () => void
+  onUbah: (note: StockNote) => void
+}) {
+  const purchaseNotes = useLocalAdminStore((s) => s.purchaseNotes)
+  const deleteStockNote = useLocalAdminStore((s) => s.deleteStockNote)
+  const cancelStockNote = useLocalAdminStore((s) => s.cancelStockNote)
+  const loadStockNotes = useLocalAdminStore((s) => s.loadStockNotes)
+
+  const [mode, setMode] = useState<Mode>('detail')
+  const [busy, setBusy] = useState(false)
+
+  const note: StockNote | undefined = editing
+    ? (purchaseNotes[editing.date] || []).find((n) => n.id === editing.id)
+    : undefined
+
+  useEffect(() => {
+    if (editing && note) {
+      setMode('detail')
+      setBusy(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing?.id, editing?.date])
+
+  if (!note || !editing) return null
+
+  const legacy = isLegacyNote(note)
+  const belanjaStok = note.source === 'belanja_stok'
+  const blokir = alasanBlokirHapus(note)
+
   const remove = () => {
     setBusy(true)
-    deleteStockNote(note.id)
-      .then(() => {
+    const task = belanjaStok
+      ? cancelStockNote(note.id).then((r) => r.skippedStock)
+      : deleteStockNote(note.id).then(() => [] as string[])
+    task
+      .then((skipped) => {
         loadStockNotes(editing.date).catch(() => {})
         if (onSaved) onSaved()
         onClose()
         toast(
           legacy
             ? 'Catatan dihapus · stok dan keuangan tetap'
-            : 'Catatan dihapus · Pembukuan & hutang ikut dibatalkan',
+            : belanjaStok
+              ? 'Belanja dibatalkan · stok, modal & jurnal dibalikkan' +
+                (skipped.length
+                  ? ' · stok ' + skipped.join(', ') + ' tidak ketemu, sesuaikan manual'
+                  : '')
+              : 'Catatan dihapus · Pembukuan & hutang ikut dibatalkan',
         )
       })
       .catch((error: unknown) => {
@@ -482,129 +671,25 @@ function PurchaseNoteSheet({
             <span>
               {legacy
                 ? 'Catatan lama: perubahan di sini hanya memperbarui arsip catatan. Pembukuan dan stok produk tidak dihitung ulang.'
-                : 'Perubahan di sini memperbarui Pembukuan & hutang: jurnal pengeluaran ikut disesuaikan, sisa hutang ikut dihitung ulang. Stok produk tidak berubah.'}
+                : 'Perubahan di sini memperbarui Pembukuan & hutang: jurnal pengeluaran lama dibalik lalu ditulis yang baru, sisa hutang ikut dihitung ulang. Stok produk tidak berubah.'}
             </span>
           </div>
+          {blokir ? (
+            <div className="purchase-archive-note">
+              <Icon name="alert" />
+              <span>{blokir}. Lunasi dulu lewat tombol Bayar Hutang.</span>
+            </div>
+          ) : null}
           <div className="purchase-detail-actions">
             <button className="back" onClick={onClose}>
               Tutup
             </button>
             <button className="delete-note" onClick={() => setMode('delete')}>
               <Icon name="trash" />
-              Hapus
+              {belanjaStok ? 'Batalkan' : 'Hapus'}
             </button>
-            <button className="primary" onClick={() => setMode('edit')}>
+            <button className="primary" onClick={() => onUbah(note)}>
               Ubah
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {mode === 'edit' ? (
-        <div>
-          <div className="sheet-top">
-            <div>
-              <small className="page-kicker">Ubah arsip belanja</small>
-              <h2>Ubah Catatan</h2>
-            </div>
-            <button className="sheet-close" onClick={onClose} aria-label="Tutup perubahan catatan">
-              ×
-            </button>
-          </div>
-          <div className="purchase-detail-meta">
-            <span className="purchase-note-pills">
-              <span className="source-pill">
-                {note.source === 'impor' ? 'Impor' : note.source}
-              </span>
-              <span
-                className={'source-pill ' + (note.statusBayar === 'utang' ? 'debt' : 'paid')}
-              >
-                {tagBayar(note)}
-              </span>
-            </span>
-            <small>Arsip transaksi</small>
-          </div>
-          <div className="form-stack">
-            <label htmlFor="purchaseEditSupplier">Agen</label>
-            <select
-              id="purchaseEditSupplier"
-              value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
-            >
-              <option value="">Pilih agen…</option>
-              {suppliers.map((s: Supplier) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <label>Daftar barang</label>
-            <div className="purchase-edit-rows">
-              {rows.map((row, i) => (
-                <div className="purchase-edit-row" key={i}>
-                  <input
-                    className="purchase-edit-name"
-                    placeholder="Nama barang"
-                    aria-label="Nama barang"
-                    value={row.name}
-                    onChange={(e) =>
-                      setRows((rs) => rs.map((r, j) => (j === i ? { ...r, name: e.target.value } : r)))
-                    }
-                  />
-                  <input
-                    className="purchase-edit-qty"
-                    placeholder="Jumlah"
-                    aria-label="Jumlah barang"
-                    value={row.qty}
-                    onChange={(e) =>
-                      setRows((rs) => rs.map((r, j) => (j === i ? { ...r, qty: e.target.value } : r)))
-                    }
-                  />
-                  <button
-                    type="button"
-                    aria-label="Hapus baris barang"
-                    onClick={() => {
-                      if (rows.length === 1) {
-                        toast('Minimal satu barang')
-                        return
-                      }
-                      setRows((rs) => rs.filter((_, j) => j !== i))
-                    }}
-                  >
-                    <Icon name="trash" />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="purchase-add-row"
-              onClick={() => setRows((rs) => [...rs, { name: '', qty: '' }])}
-            >
-              + Tambah baris barang
-            </button>
-            <label htmlFor="purchaseEditTotal">Total belanja</label>
-            <input
-              id="purchaseEditTotal"
-              inputMode="numeric"
-              value={totalText}
-              onChange={(e) => setTotalText(e.target.value.replace(/[^\d]/g, ''))}
-            />
-          </div>
-          <div className="purchase-archive-note">
-            <Icon name="alert" />
-            <span>
-              {legacy
-                ? 'Menyimpan edit tidak mengubah ulang Pembukuan atau stok produk.'
-                : 'Menyimpan edit menyesuaikan Pembukuan & sisa hutang. Cara bayar tidak bisa diubah di sini — hapus lalu buat ulang bila cara bayarnya salah.'}
-            </span>
-          </div>
-          <div className="purchase-edit-actions">
-            <button className="back" onClick={() => setMode('detail')}>
-              Batal
-            </button>
-            <button className="primary" disabled={busy} onClick={saveEdit}>
-              {busy ? 'Menyimpan…' : 'Simpan Perubahan'}
             </button>
           </div>
         </div>
@@ -615,7 +700,7 @@ function PurchaseNoteSheet({
           <div className="delete-confirm-icon" aria-hidden="true">
             <Icon name="trash" />
           </div>
-          <h2>Yakin hapus catatan ini?</h2>
+          <h2>{belanjaStok ? 'Yakin batalkan belanja ini?' : 'Yakin hapus catatan ini?'}</h2>
           <p>
             {note.supplier} · {money(note.total)} akan hilang dari arsip{' '}
             {formatPurchaseDate(editing.date)}.
@@ -623,18 +708,26 @@ function PurchaseNoteSheet({
           <div className="purchase-archive-note">
             <Icon name="alert" />
             <span>
-              {legacy
-                ? 'Hanya arsip catatan yang dihapus. Pembukuan dan stok produk tidak berubah.'
-                : 'Catatan, jurnal pengeluaran, dan pembayaran hutangnya ikut dibatalkan sehingga Pembukuan kembali seperti sebelum pembelian ini. Stok produk tidak berubah.'}
+              {blokir
+                ? blokir + '. Lunasi dulu lewat tombol Bayar Hutang.'
+                : legacy
+                  ? 'Hanya arsip catatan yang dihapus. Pembukuan dan stok produk tidak berubah.'
+                  : belanjaStok
+                    ? 'Stok produk dikembalikan, modal & jurnal pengeluaran dibalikkan, dan pembayaran hutangnya ikut dibatalkan.'
+                    : 'Catatan, jurnal pengeluaran, dan pembayaran hutangnya ikut dibatalkan sehingga Pembukuan kembali seperti sebelum pembelian ini. Stok produk tidak berubah.'}
             </span>
           </div>
           <div className="purchase-delete-actions">
             <button className="back" onClick={() => setMode('detail')}>
               Batal
             </button>
-            <button className="danger-confirm" disabled={busy} onClick={remove}>
+            <button
+              className="danger-confirm"
+              disabled={busy || !!blokir}
+              onClick={remove}
+            >
               <Icon name="trash" />
-              Hapus
+              {belanjaStok ? 'Batalkan' : 'Hapus'}
             </button>
           </div>
         </div>

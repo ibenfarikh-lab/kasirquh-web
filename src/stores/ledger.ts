@@ -21,6 +21,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { getDb, requireOnline } from '../lib/firebase'
+import { money } from '../lib/format'
 import { todayKeyJakarta, withTimeout, WRITE_TIMEOUT_MS } from '../lib/firestore'
 import { alasanBlokirHapus, hitungSisaHutang, isLegacyNote, statusBayarDariSisa } from '../lib/kulakan'
 import type { JournalEntry, StockNote, Supplier, SupplierPayment } from '../types'
@@ -914,7 +915,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
     if (sisaHutang > 0)
       throw new Error(
         'Agen masih punya sisa hutang ' +
-          sisaHutang +
+          money(sisaHutang) +
           ' — lunasi dulu sebelum dihapus',
       )
     await withTimeout(

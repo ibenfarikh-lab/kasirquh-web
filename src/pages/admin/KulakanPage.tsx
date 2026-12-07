@@ -94,7 +94,14 @@ export default function KulakanPage() {
     [products],
   )
 
-  const monthKey = todayKeyJakarta().slice(0, 7)
+  const [monthKey, setMonthKey] = useState(todayKeyJakarta().slice(0, 7))
+  const shiftMonth = (delta: number) => {
+    const parts = monthKey.split('-')
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1 + delta, 1)
+    setMonthKey(
+      d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'),
+    )
+  }
   const monthLabel = (() => {
     const parts = monthKey.split('-')
     const names = [
@@ -154,6 +161,14 @@ export default function KulakanPage() {
             <span>
               <small>TOTAL KULAKAN · {monthLabel.toUpperCase()}</small>
               <b>{money(monthTotal)}</b>
+            </span>
+            <span className="month-nav">
+              <button type="button" aria-label="Bulan sebelumnya" onClick={() => shiftMonth(-1)}>
+                ‹
+              </button>
+              <button type="button" aria-label="Bulan berikutnya" onClick={() => shiftMonth(1)}>
+                ›
+              </button>
             </span>
           </div>
           <div className="kulakan-summary">
@@ -461,8 +476,8 @@ function SupplierFormSheet({
         <div className="purchase-archive-note">
           <Icon name="alert" />
           <span>
-            Yakin hapus agen ini? Agen yang masih punya catatan belanja atau pembayaran hutang
-            tidak bisa dihapus.
+            Yakin hapus agen ini? Agen yang masih punya sisa hutang tidak bisa dihapus —
+            lunasi dulu. Riwayat belanja yang sudah lunas tetap tersimpan.
           </span>
         </div>
       ) : null}
