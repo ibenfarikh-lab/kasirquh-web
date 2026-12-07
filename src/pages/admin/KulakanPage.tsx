@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAdminBoot } from '../../features/admin/useAdminBoot'
 import { useProductsStore } from '../../stores/products'
+import { useLedgerStore } from '../../stores/ledger'
 import { useLocalAdminStore } from '../../features/admin/localAdmin'
 import { money, numericValue, formatPurchaseDate } from '../../lib/format'
 import { todayKeyJakarta } from '../../lib/firestore'
@@ -69,7 +70,6 @@ export default function KulakanPage() {
   const suppliers = useLocalAdminStore((s) => s.suppliers)
   const allPurchaseNotes = useLocalAdminStore((s) => s.allPurchaseNotes)
   const allSupplierPayments = useLocalAdminStore((s) => s.allSupplierPayments)
-  const subscribeSuppliers = useLocalAdminStore((s) => s.subscribeSuppliers)
   const loadKulakanData = useLocalAdminStore((s) => s.loadKulakanData)
   const payAllDebts = useLocalAdminStore((s) => s.payAllDebts)
 
@@ -80,10 +80,10 @@ export default function KulakanPage() {
   const [payNote, setPayNote] = useState<StockNote | null>(null)
 
   useEffect(() => {
-    const unsub = subscribeSuppliers()
-    loadKulakanData().catch(() => {})
+    const unsub = useLedgerStore.getState().subscribeSuppliers()
+    useLedgerStore.getState().loadKulakanData().catch(() => {})
     return unsub
-  }, [subscribeSuppliers, loadKulakanData])
+  }, [])
 
   const refresh = () => {
     loadKulakanData().catch(() => {})

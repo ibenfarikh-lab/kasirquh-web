@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAdminBoot } from '../../features/admin/useAdminBoot'
 import { useProductsStore } from '../../stores/products'
+import { useLedgerStore } from '../../stores/ledger'
 import {
   useLocalAdminStore,
   purchaseItemParts,
@@ -35,7 +36,6 @@ export default function CatatanBelanjaView({
   const activePurchaseDate = useLocalAdminStore((s) => s.activePurchaseDate)
   const setActivePurchaseDate = useLocalAdminStore((s) => s.setActivePurchaseDate)
   const loadStockNotes = useLocalAdminStore((s) => s.loadStockNotes)
-  const loadKulakanData = useLocalAdminStore((s) => s.loadKulakanData)
 
   const [editing, setEditing] = useState<{ date: string; id: string } | null>(null)
   const [formSheet, setFormSheet] = useState<
@@ -43,14 +43,14 @@ export default function CatatanBelanjaView({
   >(null)
 
   useEffect(() => {
-    loadStockNotes(activePurchaseDate).catch(() => {})
-  }, [activePurchaseDate, loadStockNotes])
+    useLedgerStore.getState().loadStockNotes(activePurchaseDate).catch(() => {})
+  }, [activePurchaseDate])
 
   // A2: muat baris supplier_payments (pola yang sama seperti Buku Agen) agar
   // detail catatan bisa menampilkan "Sudah dibayar" = Σ payment per noteId.
   useEffect(() => {
-    loadKulakanData().catch(() => {})
-  }, [loadKulakanData])
+    useLedgerStore.getState().loadKulakanData().catch(() => {})
+  }, [])
 
   const notes = purchaseNotes[activePurchaseDate] || []
   const dayTotal = notes.reduce((s, n) => s + n.total, 0)
