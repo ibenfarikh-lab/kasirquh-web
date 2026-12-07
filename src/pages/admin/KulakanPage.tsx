@@ -232,7 +232,6 @@ export default function KulakanPage() {
                     key={s.id}
                     supplier={s}
                     notes={allPurchaseNotes.filter((n) => n.supplierId === s.id)}
-                    payments={allSupplierPayments.filter((p) => p.supplierId === s.id)}
                     onDetail={() => setDetailSupplier(s)}
                     onPay={() => {
                       const note = oldestOpenNote(
@@ -327,17 +326,15 @@ export default function KulakanPage() {
 function SupplierCard({
   supplier,
   notes,
-  payments,
   onDetail,
   onPay,
 }: {
   supplier: Supplier
   notes: StockNote[]
-  payments: SupplierPayment[]
   onDetail: () => void
   onPay: () => void
 }) {
-  const t = totalAgen(notes, payments)
+  const t = totalAgen(notes)
   return (
     <article className="supplier-card">
       <header>
@@ -527,7 +524,7 @@ function SupplierDetailSheet({
   const [confirmPayAll, setConfirmPayAll] = useState(false)
 
   if (!supplier) return null
-  const t = totalAgen(notes, payments)
+  const t = totalAgen(notes)
   const rows = buildLedger(notes, payments)
   const openNotes = notes.filter((n) => n.sisaHutang > 0)
 
