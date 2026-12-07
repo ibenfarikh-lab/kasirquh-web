@@ -8,14 +8,41 @@ export function statusBayarDariSisa(sisaHutang: number): 'lunas' | 'utang' {
   return sisaHutang > 0 ? 'utang' : 'lunas'
 }
 
-export function isLegacyNote(note: StockNote): boolean {
+export function isLegacyNote(note: {
+  journalId: string | null
+  statusBayar: 'lunas' | 'utang'
+  supplierId: string | null
+}): boolean {
   return !note.journalId && note.statusBayar === 'lunas' && note.supplierId === null
 }
 
 export function tagBayar(note: StockNote): string {
-  if (note.statusBayar === 'lunas') return 'LUNAS'
-  if (note.sisaHutang > 0 && note.sisaHutang < note.total) return 'UTANG SEBAGIAN'
+  if (note.sisaHutang <= 0) return note.caraBayar === 'tunai' ? 'TUNAI' : 'LUNAS'
+  if (note.sisaHutang < note.total) return 'UTANG SEBAGIAN'
   return 'UTANG'
+}
+
+export function sudahDibayarSebagian(note: {
+  statusBayar: 'lunas' | 'utang'
+  sisaHutang: number
+  total: number
+}): boolean {
+  return note.statusBayar === 'utang' && note.sisaHutang > 0 && note.sisaHutang < note.total
+}
+
+export function alasanBlokirHapus(note: {
+  statusBayar: 'lunas' | 'utang'
+  sisaHutang: number
+  total: number
+}): string | null {
+  if (sudahDibayarSebagian(note))
+    return 'Catatan ini sudah dibayar sebagian — lunasi dulu sebelum dihapus atau dibatalkan'
+  return null
+}
+
+export function agenTerkunci(note: StockNote): boolean {
+  if (isLegacyNote(note)) return false
+  return note.total - note.sisaHutang > 0
 }
 
 export function totalAgen(

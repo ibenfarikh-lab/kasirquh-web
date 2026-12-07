@@ -16,12 +16,13 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type DocumentReference,
   type Firestore,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { getDb, requireOnline } from '../lib/firebase'
 import { todayKeyJakarta, withTimeout, WRITE_TIMEOUT_MS } from '../lib/firestore'
-import { hitungSisaHutang, statusBayarDariSisa } from '../lib/kulakan'
+import { alasanBlokirHapus, hitungSisaHutang, isLegacyNote, statusBayarDariSisa } from '../lib/kulakan'
 import type { JournalEntry, StockNote, Supplier, SupplierPayment } from '../types'
 import { assertAdmin } from './auth'
 import { useSettingsStore } from './settings'
@@ -93,6 +94,10 @@ export function mapStockNote(d: QueryDocumentSnapshot<DocumentData>): StockNote 
     items: (data.items || []).map((it: DocumentData) => ({
       name: String(it.name || 'Barang'),
       qty: String(it.qty || '1'),
+      productId: it.productId ? String(it.productId) : undefined,
+      qtyPcs: Number(it.qtyPcs) > 0 ? Math.round(Number(it.qtyPcs)) : undefined,
+      oldCost: Number(it.oldCost) > 0 ? Math.round(Number(it.oldCost)) : undefined,
+      oldPrice: Number(it.oldPrice) > 0 ? Math.round(Number(it.oldPrice)) : undefined,
     })),
     total: total,
     source: String(data.source || 'manual'),
@@ -100,6 +105,7 @@ export function mapStockNote(d: QueryDocumentSnapshot<DocumentData>): StockNote 
     sisaHutang: sisaHutang,
     dibayar: dibayar,
     journalId: data.journalId ? String(data.journalId) : null,
+    caraBayar: data.caraBayar === 'utang' ? 'utang' : data.caraBayar === 'tunai' ? 'tunai' : undefined,
   }
 }
 
@@ -118,12 +124,41 @@ export function mapSupplierPayment(d: QueryDocumentSnapshot<DocumentData>): Supp
   return {
     id: d.id,
     supplierId: String(data.supplierId || ''),
+    supplier: String(data.supplier || ''),
     noteId: String(data.noteId || ''),
     amount: Math.round(Number(data.amount) || 0),
     date: String(data.date || ''),
     method: String(data.method || 'Kas'),
     journalId: data.journalId ? String(data.journalId) : null,
   }
+}
+
+interface ModalPenulis {
+  set(
+    ref: DocumentReference<DocumentData>,
+    data: DocumentData,
+    options: { merge: boolean },
+  ): unknown
+}
+
+function sesuaikanModal(
+  tulis: ModalPenulis,
+  db: Firestore,
+  delta: number,
+  ts: unknown,
+): void {
+  if (!delta) return
+  tulis.set(
+    doc(db, 'store_settings', 'main'),
+    { modal: increment(delta), updatedAt: ts },
+    { merge: true },
+  )
+}
+
+function qtyPcsDariTeks(qty: unknown): number {
+  const m = /^(\d+)\s*pcs/i.exec(String(qty || '').trim())
+  if (!m) return 0
+  return Math.round(Number(m[1]) || 0)
 }
 
 async function recordPaymentTx(
@@ -159,6 +194,7 @@ async function recordPaymentTx(
       })
       t.set(doc(collection(db, 'supplier_payments')), {
         supplierId: supplierId,
+        supplier: supplier,
         noteId: noteId,
         amount: jumlah,
         date: String(date),
@@ -166,6 +202,7 @@ async function recordPaymentTx(
         journalId: jref.id,
         createdAt: ts,
       })
+      sesuaikanModal(t, db, -jumlah, ts)
       const sisaBaru = sisa - jumlah
       t.update(noteRef, {
         sisaHutang: sisaBaru,
@@ -234,11 +271,19 @@ interface LedgerState {
     input: {
       supplier: string
       supplierId?: string | null
-      items: { name: string; qty: string }[]
+      items: {
+        name: string
+        qty: string
+        productId?: string
+        qtyPcs?: number
+        oldCost?: number
+        oldPrice?: number
+      }[]
       total: number
     },
   ) => Promise<void>
   deleteStockNote: (docId: string) => Promise<void>
+  cancelStockNote: (docId: string) => Promise<{ skippedStock: string[] }>
   loadStockNotes: (dateStr?: string) => Promise<number>
   loadKulakanData: () => Promise<number>
   addSupplier: (input: { name: string; phone?: string; note?: string }) => Promise<string>
@@ -339,10 +384,19 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
       ? totalBulat
       : Math.max(0, Math.min(Math.round(Number(dibayar) || 0), totalBulat))
     const sisaHutang = tunai ? 0 : hitungSisaHutang(totalBulat, dibayarAwal, 0)
+    const statusBayar = statusBayarDariSisa(sisaHutang)
 
     await withTimeout(
       runTransaction(db, async (t) => {
-        const noteItems: { name: string; qty: string; price: number }[] = []
+        const noteItems: {
+          name: string
+          qty: string
+          price: number
+          productId?: string
+          qtyPcs?: number
+          oldCost?: number
+          oldPrice?: number
+        }[] = []
         for (const item of items) {
           if (item.productId) {
             const ref = doc(db, 'products', item.productId)
@@ -365,6 +419,15 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
               price: Math.round(item.salePrice),
               updatedAt: ts,
             })
+            noteItems.push({
+              name: item.name,
+              qty: item.qtyPcs + ' pcs',
+              price: item.lineTotal,
+              productId: item.productId,
+              qtyPcs: item.qtyPcs,
+              oldCost: oldCost,
+              oldPrice: Math.max(0, Math.round(Number(pd.price) || 0)),
+            })
           } else {
             const ref = doc(collection(db, 'products'))
             t.set(ref, {
@@ -381,8 +444,14 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
               createdAt: ts,
               updatedAt: ts,
             })
+            noteItems.push({
+              name: item.name,
+              qty: item.qtyPcs + ' pcs',
+              price: item.lineTotal,
+              productId: ref.id,
+              qtyPcs: item.qtyPcs,
+            })
           }
-          noteItems.push({ name: item.name, qty: item.qtyPcs + ' pcs', price: item.lineTotal })
         }
         const noteRef = doc(collection(db, 'stock_notes'))
         let journalId: string | null = null
@@ -400,11 +469,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
             itemCount: 0,
             createdAt: ts,
           })
-          t.set(
-            doc(db, 'store_settings', 'main'),
-            { modal: increment(-totalBulat), updatedAt: ts },
-            { merge: true },
-          )
+          sesuaikanModal(t, db, -totalBulat, ts)
         } else if (dibayarAwal > 0) {
           const jref = doc(collection(db, 'journal'))
           t.set(jref, {
@@ -420,6 +485,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
           })
           t.set(doc(collection(db, 'supplier_payments')), {
             supplierId: supplierId || '',
+            supplier: supplier,
             noteId: noteRef.id,
             amount: dibayarAwal,
             date: dateKey,
@@ -427,6 +493,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
             journalId: jref.id,
             createdAt: ts,
           })
+          sesuaikanModal(t, db, -dibayarAwal, ts)
         }
         t.set(noteRef, {
           date: dateKey,
@@ -435,7 +502,8 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
           items: noteItems,
           total: totalBulat,
           source: 'belanja_stok',
-          statusBayar: tunai ? 'lunas' : 'utang',
+          statusBayar: statusBayar,
+          caraBayar: tunai ? 'tunai' : 'utang',
           sisaHutang: sisaHutang,
           dibayar: dibayarAwal,
           journalId: journalId,
@@ -459,6 +527,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
       ? totalBulat
       : Math.max(0, Math.min(Math.round(Number(dibayar) || 0), totalBulat))
     const sisaHutang = tunai ? 0 : hitungSisaHutang(totalBulat, dibayarAwal, 0)
+    const statusBayar = statusBayarDariSisa(sisaHutang)
     const batch = writeBatch(db)
     const noteRef = doc(collection(db, 'stock_notes'))
     let journalId: string | null = null
@@ -476,6 +545,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         itemCount: 0,
         createdAt: ts,
       })
+      sesuaikanModal(batch, db, -totalBulat, ts)
     } else if (dibayarAwal > 0) {
       const jref = doc(collection(db, 'journal'))
       batch.set(jref, {
@@ -491,6 +561,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
       })
       batch.set(doc(collection(db, 'supplier_payments')), {
         supplierId: supplierId || '',
+        supplier: supplier,
         noteId: noteRef.id,
         amount: dibayarAwal,
         date: dateKey,
@@ -498,6 +569,7 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         journalId: jref.id,
         createdAt: ts,
       })
+      sesuaikanModal(batch, db, -dibayarAwal, ts)
     }
     batch.set(noteRef, {
       date: dateKey,
@@ -506,7 +578,8 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
       items: items.map((name) => ({ name: String(name), qty: '1' })),
       total: totalBulat,
       source: 'manual',
-      statusBayar: tunai ? 'lunas' : 'utang',
+      statusBayar: statusBayar,
+      caraBayar: tunai ? 'tunai' : 'utang',
       sisaHutang: sisaHutang,
       dibayar: dibayarAwal,
       journalId: journalId,
@@ -545,21 +618,53 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         const alreadyPaid = oldDibayar + paidLater
         if (totalBaru < alreadyPaid)
           throw new Error('Total baru lebih kecil dari yang sudah dibayar')
+        const legacy = isLegacyNote({
+          journalId: old.journalId ? String(old.journalId) : null,
+          statusBayar: oldStatus,
+          supplierId: old.supplierId ? String(old.supplierId) : null,
+        })
+        const agenBerubah =
+          cleanSupplier !== String(old.supplier || '') ||
+          (supplierId || null) !== (old.supplierId || null)
+        if (!legacy && agenBerubah && alreadyPaid > 0)
+          throw new Error(
+            'Agen tidak bisa diubah — catatan ini sudah ada pembayaran. Hapus lalu buat ulang bila agennya salah.',
+          )
         const patch: DocumentData = {
           supplier: cleanSupplier,
           supplierId: supplierId || null,
-          items: items.map((it) => ({ name: String(it.name), qty: String(it.qty) })),
+          items: items.map((it) => ({
+            name: String(it.name),
+            qty: String(it.qty),
+            ...(it.productId ? { productId: String(it.productId) } : {}),
+            ...(Number(it.qtyPcs) > 0 ? { qtyPcs: Math.round(Number(it.qtyPcs)) } : {}),
+            ...(Number(it.oldCost) > 0 ? { oldCost: Math.round(Number(it.oldCost)) } : {}),
+            ...(Number(it.oldPrice) > 0 ? { oldPrice: Math.round(Number(it.oldPrice)) } : {}),
+          })),
           total: totalBaru,
           updatedAt: serverTimestamp(),
         }
-        if (oldStatus === 'lunas' && old.journalId) {
-          t.update(doc(db, 'journal', String(old.journalId)), {
+        if (!legacy && oldStatus === 'lunas' && old.journalId) {
+          t.delete(doc(db, 'journal', String(old.journalId)))
+          const jref = doc(collection(db, 'journal'))
+          t.set(jref, {
+            type: 'pengeluaran',
+            category: 'kulakan',
             amount: totalBaru,
+            note:
+              String(old.source || '') === 'belanja_stok'
+                ? 'Kulakan · Belanja Stok'
+                : 'Kulakan · Catatan manual',
             refId: cleanSupplier,
-            updatedAt: serverTimestamp(),
+            method: 'Kas',
+            profit: 0,
+            itemCount: 0,
+            createdAt: serverTimestamp(),
           })
+          patch.journalId = jref.id
           patch.dibayar = totalBaru
           patch.sisaHutang = 0
+          sesuaikanModal(t, db, oldTotal - totalBaru, serverTimestamp())
         } else if (oldStatus === 'utang') {
           patch.sisaHutang = totalBaru - alreadyPaid
           patch.statusBayar = statusBayarDariSisa(patch.sisaHutang)
@@ -588,7 +693,21 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         const snap = await t.get(noteRef)
         if (!snap.exists()) throw new Error('Catatan tidak ditemukan')
         const old = snap.data() || {}
+        const oldTotal = Math.round(Number(old.total) || 0)
         const oldStatus = old.statusBayar === 'utang' ? 'utang' : 'lunas'
+        const oldSisa =
+          oldStatus === 'utang'
+            ? Math.max(
+                0,
+                Math.round(Number(old.sisaHutang ?? oldTotal - (Number(old.dibayar) || 0)) || 0),
+              )
+            : 0
+        const blokir = alasanBlokirHapus({
+          statusBayar: oldStatus,
+          sisaHutang: oldSisa,
+          total: oldTotal,
+        })
+        if (blokir) throw new Error(blokir)
         paySnap.docs.forEach((d) => {
           const pd = d.data() || {}
           if (pd.journalId) t.delete(doc(db, 'journal', String(pd.journalId)))
@@ -597,11 +716,117 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         if (oldStatus === 'lunas' && old.journalId) {
           t.delete(doc(db, 'journal', String(old.journalId)))
         }
+        const legacy = isLegacyNote({
+          journalId: old.journalId ? String(old.journalId) : null,
+          statusBayar: oldStatus,
+          supplierId: old.supplierId ? String(old.supplierId) : null,
+        })
+        const dibayarKembali = oldTotal - oldSisa
+        if (!legacy && dibayarKembali > 0)
+          sesuaikanModal(t, db, dibayarKembali, serverTimestamp())
         t.delete(noteRef)
       }),
       WRITE_TIMEOUT_MS,
       'Hapus catatan',
     )
+  },
+
+  cancelStockNote: async (docId) => {
+    requireOnline()
+    assertAdmin()
+    const db = getDb()
+    const paySnap = await getDocs(
+      query(collection(db, 'supplier_payments'), where('noteId', '==', docId)),
+    )
+    const prodSnap = await getDocs(query(collection(db, 'products'), limit(500)))
+    const byName = new Map<string, { id: string; count: number }>()
+    prodSnap.docs.forEach((d) => {
+      const name = String((d.data() || {}).name || '')
+        .toLocaleLowerCase('id-ID')
+        .trim()
+      if (!name) return
+      const e = byName.get(name)
+      if (e) e.count += 1
+      else byName.set(name, { id: d.id, count: 1 })
+    })
+    const skipped: string[] = []
+    await withTimeout(
+      runTransaction(db, async (t) => {
+        const noteRef = doc(db, 'stock_notes', docId)
+        const snap = await t.get(noteRef)
+        if (!snap.exists()) throw new Error('Catatan tidak ditemukan')
+        const old = snap.data() || {}
+        const oldTotal = Math.round(Number(old.total) || 0)
+        const oldStatus = old.statusBayar === 'utang' ? 'utang' : 'lunas'
+        const oldSisa =
+          oldStatus === 'utang'
+            ? Math.max(
+                0,
+                Math.round(Number(old.sisaHutang ?? oldTotal - (Number(old.dibayar) || 0)) || 0),
+              )
+            : 0
+        const blokir = alasanBlokirHapus({
+          statusBayar: oldStatus,
+          sisaHutang: oldSisa,
+          total: oldTotal,
+        })
+        if (blokir) throw new Error(blokir)
+        const items: DocumentData[] = Array.isArray(old.items) ? old.items : []
+        for (const it of items) {
+          const qtyPcs =
+            Math.round(Number(it.qtyPcs) || 0) || qtyPcsDariTeks(it.qty)
+          if (!qtyPcs) {
+            skipped.push(String(it.name || 'Barang'))
+            continue
+          }
+          let productId = it.productId ? String(it.productId) : ''
+          if (!productId) {
+            const match = byName.get(
+              String(it.name || '').toLocaleLowerCase('id-ID').trim(),
+            )
+            if (match && match.count === 1) productId = match.id
+            else {
+              skipped.push(String(it.name || 'Barang'))
+              continue
+            }
+          }
+          const pref = doc(db, 'products', productId)
+          const psnap = await t.get(pref)
+          if (!psnap.exists()) {
+            skipped.push(String(it.name || 'Barang'))
+            continue
+          }
+          const stokLama = Math.max(0, Number((psnap.data() || {}).stock) || 0)
+          const patch: DocumentData = {
+            stock: Math.max(0, stokLama - qtyPcs),
+            updatedAt: serverTimestamp(),
+          }
+          if (Number(it.oldCost) > 0) patch.costPrice = Math.round(Number(it.oldCost))
+          if (Number(it.oldPrice) > 0) patch.price = Math.round(Number(it.oldPrice))
+          t.update(pref, patch)
+        }
+        paySnap.docs.forEach((d) => {
+          const pd = d.data() || {}
+          if (pd.journalId) t.delete(doc(db, 'journal', String(pd.journalId)))
+          t.delete(d.ref)
+        })
+        if (oldStatus === 'lunas' && old.journalId) {
+          t.delete(doc(db, 'journal', String(old.journalId)))
+        }
+        const legacy = isLegacyNote({
+          journalId: old.journalId ? String(old.journalId) : null,
+          statusBayar: oldStatus,
+          supplierId: old.supplierId ? String(old.supplierId) : null,
+        })
+        const dibayarKembali = oldTotal - oldSisa
+        if (!legacy && dibayarKembali > 0)
+          sesuaikanModal(t, db, dibayarKembali, serverTimestamp())
+        t.delete(noteRef)
+      }),
+      WRITE_TIMEOUT_MS,
+      'Batalkan belanja stok',
+    )
+    return { skippedStock: [...new Set(skipped)] }
   },
 
   loadStockNotes: async (dateStr) => {
@@ -679,14 +904,19 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
     requireOnline()
     assertAdmin()
     const db = getDb()
-    const [notesSnap, paySnap] = await Promise.all([
-      getDocs(query(collection(db, 'stock_notes'), where('supplierId', '==', id), limit(1))),
-      getDocs(
-        query(collection(db, 'supplier_payments'), where('supplierId', '==', id), limit(1)),
-      ),
-    ])
-    if (!notesSnap.empty || !paySnap.empty)
-      throw new Error('Agen masih punya catatan belanja atau pembayaran hutang')
+    const notesSnap = await getDocs(
+      query(collection(db, 'stock_notes'), where('supplierId', '==', id), limit(500)),
+    )
+    const sisaHutang = notesSnap.docs.reduce(
+      (s, d) => s + Math.max(0, Math.round(Number((d.data() || {}).sisaHutang) || 0)),
+      0,
+    )
+    if (sisaHutang > 0)
+      throw new Error(
+        'Agen masih punya sisa hutang ' +
+          sisaHutang +
+          ' — lunasi dulu sebelum dihapus',
+      )
     await withTimeout(
       deleteDoc(doc(db, 'suppliers', id)),
       WRITE_TIMEOUT_MS,

@@ -586,11 +586,19 @@ interface LocalAdminState {
     input: {
       supplier: string
       supplierId?: string | null
-      items: { name: string; qty: string }[]
+      items: {
+        name: string
+        qty: string
+        productId?: string
+        qtyPcs?: number
+        oldCost?: number
+        oldPrice?: number
+      }[]
       total: number
     },
   ) => Promise<void>
   deleteStockNote: (docId: string) => Promise<void>
+  cancelStockNote: (docId: string) => Promise<{ skippedStock: string[] }>
   loadStockNotes: (dateKey: string) => Promise<number>
   loadKulakanData: () => Promise<number>
   addSupplier: (input: { name: string; phone?: string; note?: string }) => Promise<string>
@@ -1024,6 +1032,7 @@ function buildAdminState(): LocalAdminState {
     addManualPurchaseNote: (input) => useLedgerStore.getState().addManualPurchaseNote(input),
     updateStockNote: (docId, input) => useLedgerStore.getState().updateStockNote(docId, input),
     deleteStockNote: (docId) => useLedgerStore.getState().deleteStockNote(docId),
+    cancelStockNote: (docId) => useLedgerStore.getState().cancelStockNote(docId),
     loadStockNotes: (dateKey) => useLedgerStore.getState().loadStockNotes(dateKey),
     loadKulakanData: () => useLedgerStore.getState().loadKulakanData(),
     addSupplier: (input) => useLedgerStore.getState().addSupplier(input),

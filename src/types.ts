@@ -162,6 +162,10 @@ export interface Recipe {
 export interface StockNoteItem {
   name: string
   qty: string
+  productId?: string
+  qtyPcs?: number
+  oldCost?: number
+  oldPrice?: number
 }
 
 export interface StockNote {
@@ -176,6 +180,7 @@ export interface StockNote {
   sisaHutang: number
   dibayar: number
   journalId: string | null
+  caraBayar?: 'tunai' | 'utang'
 }
 
 export interface Supplier {
@@ -188,6 +193,7 @@ export interface Supplier {
 export interface SupplierPayment {
   id: string
   supplierId: string
+  supplier?: string
   noteId: string
   amount: number
   date: string
