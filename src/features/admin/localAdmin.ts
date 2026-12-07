@@ -25,6 +25,8 @@ import type {
   RecipeItem,
   RumpiMessage,
   StockNote,
+  Supplier,
+  SupplierPayment,
   ThreadMessage,
 } from '../../types'
 
@@ -498,6 +500,9 @@ interface LocalAdminState {
   adminCustomerNotes: CustomerNote[]
   purchaseNotes: Record<string, StockNote[]>
   activePurchaseDate: string
+  suppliers: Supplier[]
+  allPurchaseNotes: StockNote[]
+  allSupplierPayments: SupplierPayment[]
   rumpiMessages: RumpiMessage[]
   directThreads: Record<string, DirectThread>
   activeDirectThread: string | null
@@ -553,6 +558,7 @@ interface LocalAdminState {
   }) => Promise<void>
   saveRestock: (payload: {
     supplier: string
+    supplierId?: string | null
     items: {
       productId: string | null
       name: string
@@ -563,14 +569,37 @@ interface LocalAdminState {
       salePrice: number
     }[]
     total: number
+    caraBayar?: 'tunai' | 'utang'
+    dibayar?: number
   }) => Promise<void>
-  addManualPurchaseNote: (input: { supplier: string; items: string[]; total: number }) => Promise<void>
+  addManualPurchaseNote: (input: {
+    supplier: string
+    supplierId?: string | null
+    items: string[]
+    total: number
+    caraBayar?: 'tunai' | 'utang'
+    dibayar?: number
+  }) => Promise<void>
   updateStockNote: (
     docId: string,
-    input: { supplier: string; items: { name: string; qty: string }[]; total: number },
+    input: {
+      supplier: string
+      supplierId?: string | null
+      items: { name: string; qty: string }[]
+      total: number
+    },
   ) => Promise<void>
   deleteStockNote: (docId: string) => Promise<void>
   loadStockNotes: (dateKey: string) => Promise<number>
+  loadKulakanData: () => Promise<number>
+  addSupplier: (input: { name: string; phone?: string; note?: string }) => Promise<string>
+  updateSupplier: (
+    id: string,
+    input: { name: string; phone?: string; note?: string },
+  ) => Promise<void>
+  deleteSupplier: (id: string) => Promise<void>
+  payDebt: (input: { noteId: string; amount: number; date: string }) => Promise<void>
+  payAllDebts: (supplierId: string) => Promise<{ count: number; total: number }>
   completeCashSale: (input: {
     lines: { productId: string; qty: number; name: string; total: number }[]
     total: number
@@ -820,6 +849,9 @@ function buildAdminState(): LocalAdminState {
   const st = useSettingsStore.getState()
   const journalEntries = useLedgerStore.getState().journalEntries
   const purchaseNotes = useLedgerStore.getState().purchaseNotes
+  const suppliers = useLedgerStore.getState().suppliers
+  const allPurchaseNotes = useLedgerStore.getState().allPurchaseNotes
+  const allSupplierPayments = useLedgerStore.getState().allSupplierPayments
   const onlineOrdersRec = useOrdersStore.getState().onlineOrders
   const onlineOrders = onlineOrdersRec.map(recordToOrder)
   const customers = useCustomersStore.getState().customers
@@ -883,6 +915,9 @@ function buildAdminState(): LocalAdminState {
     adminCustomerNotes,
     purchaseNotes,
     activePurchaseDate: ui.activePurchaseDate,
+    suppliers,
+    allPurchaseNotes,
+    allSupplierPayments,
     rumpiMessages,
     directThreads,
     activeDirectThread: useChatStore.getState().activeDirectThread,
@@ -970,6 +1005,7 @@ function buildAdminState(): LocalAdminState {
     saveRestock: (payload) =>
       useLedgerStore.getState().saveRestock({
         supplier: payload.supplier,
+        supplierId: payload.supplierId ?? undefined,
         items: payload.items.map((i) => ({
           productId: i.productId ?? undefined,
           name: i.name,
@@ -980,11 +1016,19 @@ function buildAdminState(): LocalAdminState {
           lineTotal: i.lineTotal,
         })),
         total: payload.total,
+        caraBayar: payload.caraBayar,
+        dibayar: payload.dibayar,
       }),
     addManualPurchaseNote: (input) => useLedgerStore.getState().addManualPurchaseNote(input),
     updateStockNote: (docId, input) => useLedgerStore.getState().updateStockNote(docId, input),
     deleteStockNote: (docId) => useLedgerStore.getState().deleteStockNote(docId),
     loadStockNotes: (dateKey) => useLedgerStore.getState().loadStockNotes(dateKey),
+    loadKulakanData: () => useLedgerStore.getState().loadKulakanData(),
+    addSupplier: (input) => useLedgerStore.getState().addSupplier(input),
+    updateSupplier: (id, input) => useLedgerStore.getState().updateSupplier(id, input),
+    deleteSupplier: (id) => useLedgerStore.getState().deleteSupplier(id),
+    payDebt: (input) => useLedgerStore.getState().payDebt(input),
+    payAllDebts: (supplierId) => useLedgerStore.getState().payAllDebts(supplierId),
     completeCashSale: (input) =>
       useCheckoutStore
         .getState()
@@ -1095,6 +1139,9 @@ export function useLocalAdminStore<T = LocalAdminState>(
 ): T {
   useLedgerStore((s) => s.journalEntries)
   useLedgerStore((s) => s.purchaseNotes)
+  useLedgerStore((s) => s.suppliers)
+  useLedgerStore((s) => s.allPurchaseNotes)
+  useLedgerStore((s) => s.allSupplierPayments)
   useOrdersStore((s) => s.onlineOrders)
   useCustomersStore((s) => s.customers)
   useCustomersStore((s) => s.pendingCustomers)

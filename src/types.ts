@@ -168,9 +168,31 @@ export interface StockNote {
   id: string
   date: string
   supplier: string
+  supplierId: string | null
   items: StockNoteItem[]
   total: number
   source: string
+  statusBayar: 'lunas' | 'utang'
+  sisaHutang: number
+  dibayar: number
+  journalId: string | null
+}
+
+export interface Supplier {
+  id: string
+  name: string
+  phone: string
+  note: string
+}
+
+export interface SupplierPayment {
+  id: string
+  supplierId: string
+  noteId: string
+  amount: number
+  date: string
+  method: string
+  journalId: string | null
 }
 
 export interface Patungan {
