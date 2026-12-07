@@ -8,7 +8,13 @@ import {
   shiftDateKey,
 } from '../../features/admin/localAdmin'
 import { money, numericValue, formatPurchaseDate } from '../../lib/format'
-import { agenTerkunci, alasanBlokirHapus, isLegacyNote, tagBayar } from '../../lib/kulakan'
+import {
+  agenTerkunci,
+  alasanBlokirHapus,
+  isLegacyNote,
+  jumlahDibayarCatatan,
+  tagBayar,
+} from '../../lib/kulakan'
 import { Icon, Sheet, toast } from '../../components/ui'
 import type { StockNote, Supplier } from '../../types'
 
@@ -28,6 +34,7 @@ export default function CatatanBelanjaView({
   const activePurchaseDate = useLocalAdminStore((s) => s.activePurchaseDate)
   const setActivePurchaseDate = useLocalAdminStore((s) => s.setActivePurchaseDate)
   const loadStockNotes = useLocalAdminStore((s) => s.loadStockNotes)
+  const loadKulakanData = useLocalAdminStore((s) => s.loadKulakanData)
 
   const [editing, setEditing] = useState<{ date: string; id: string } | null>(null)
   const [formSheet, setFormSheet] = useState<
@@ -37,6 +44,12 @@ export default function CatatanBelanjaView({
   useEffect(() => {
     loadStockNotes(activePurchaseDate).catch(() => {})
   }, [activePurchaseDate, loadStockNotes])
+
+  // A2: muat baris supplier_payments (pola yang sama seperti Buku Agen) agar
+  // detail catatan bisa menampilkan "Sudah dibayar" = Σ payment per noteId.
+  useEffect(() => {
+    loadKulakanData().catch(() => {})
+  }, [loadKulakanData])
 
   const notes = purchaseNotes[activePurchaseDate] || []
   const dayTotal = notes.reduce((s, n) => s + n.total, 0)
@@ -555,6 +568,7 @@ function PurchaseNoteSheet({
   onUbah: (note: StockNote) => void
 }) {
   const purchaseNotes = useLocalAdminStore((s) => s.purchaseNotes)
+  const allSupplierPayments = useLocalAdminStore((s) => s.allSupplierPayments)
   const deleteStockNote = useLocalAdminStore((s) => s.deleteStockNote)
   const cancelStockNote = useLocalAdminStore((s) => s.cancelStockNote)
   const loadStockNotes = useLocalAdminStore((s) => s.loadStockNotes)
@@ -579,6 +593,10 @@ function PurchaseNoteSheet({
   const legacy = isLegacyNote(note)
   const belanjaStok = note.source === 'belanja_stok'
   const blokir = alasanBlokirHapus(note)
+  // A2: "Sudah dibayar" = Σ baris supplier_payments per noteId (dibayar-awal +
+  // tiap cicilan), BUKAN field note.dibayar (yang hanya dibayar-awal). Catatan
+  // lama yang lunas lewat cicilan pun tampil benar tanpa migrasi data.
+  const sudahDibayar = jumlahDibayarCatatan(allSupplierPayments, note.id)
 
   const remove = () => {
     setBusy(true)
@@ -653,7 +671,7 @@ function PurchaseNoteSheet({
             <div className="purchase-detail-list">
               <div className="purchase-detail-row">
                 <b>Sudah dibayar</b>
-                <span>{money(note.dibayar)}</span>
+                <span>{money(sudahDibayar)}</span>
               </div>
               <div className="purchase-detail-row">
                 <b>Sisa hutang</b>
