@@ -14,6 +14,7 @@ import {
   isLegacyNote,
   jumlahDibayarCatatan,
   tagBayar,
+  validasiDibayarAwal,
 } from '../../lib/kulakan'
 import { Icon, Sheet, toast } from '../../components/ui'
 import type { StockNote, Supplier } from '../../types'
@@ -290,8 +291,15 @@ function PurchaseNoteFormSheet({
       toast('Pilih agen, lengkapi daftar barang, dan total')
       return
     }
-    const dibayarAwal =
-      caraBayar === 'utang' ? Math.min(numericValue(dibayarText), total) : total
+    // B12: dibayar-awal melebihi total DITOLAK (bukan di-clamp diam-diam).
+    if (caraBayar === 'utang') {
+      const cekDibayar = validasiDibayarAwal(total, numericValue(dibayarText))
+      if (!cekDibayar.ok) {
+        toast(cekDibayar.pesan)
+        return
+      }
+    }
+    const dibayarAwal = caraBayar === 'utang' ? numericValue(dibayarText) : total
     setBusy(true)
     addManualPurchaseNote({
       supplier: agen.name,

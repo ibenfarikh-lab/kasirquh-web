@@ -9,6 +9,7 @@ import {
   cashBalance,
 } from '../../features/admin/localAdmin'
 import { money, numericValue, groupedNumber, stockText } from '../../lib/format'
+import { validasiDibayarAwal } from '../../lib/kulakan'
 import type { Product } from '../../types'
 
 interface StockTask {
@@ -110,7 +111,8 @@ export function StockShoppingView({
   const doneTasks = tasks.filter((t) => t.done)
   const autoTotal = doneTasks.reduce((s, t) => s + taskData(t).lineTotal, 0)
   const spendTotal = spendManual ? numericValue(spend) : autoTotal
-  const dibayarAwal = caraBayar === 'utang' ? Math.min(numericValue(dibayarText), spendTotal) : spendTotal
+  // B12: tanpa clamp diam-diam — kelebihan dibayar ditolak di takeNote.
+  const dibayarAwal = caraBayar === 'utang' ? numericValue(dibayarText) : spendTotal
   const cashOut = caraBayar === 'tunai' ? spendTotal : dibayarAwal
   const warnBalance = cashOut > 0 && cashOut > balance
 
@@ -214,6 +216,14 @@ export function StockShoppingView({
     if (!total) {
       toast('Total belanja belum terisi')
       return
+    }
+    // B12: dibayar-awal melebihi total DITOLAK (bukan di-clamp diam-diam).
+    if (caraBayar === 'utang') {
+      const cekDibayar = validasiDibayarAwal(total, numericValue(dibayarText))
+      if (!cekDibayar.ok) {
+        toast(cekDibayar.pesan)
+        return
+      }
     }
     setPending({
       supplier: agen.name,

@@ -29,6 +29,7 @@ import {
   isLegacyNote,
   statusBayarDariSisa,
   sudahDibayarSaatUbah,
+  validasiDibayarAwal,
 } from '../lib/kulakan'
 import type { JournalEntry, StockNote, Supplier, SupplierPayment } from '../types'
 import { assertAdmin } from './auth'
@@ -387,9 +388,13 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
     const lowStockThreshold = useSettingsStore.getState().lowStockDefault
     const tunai = caraBayar !== 'utang'
     const totalBulat = Math.round(total)
-    const dibayarAwal = tunai
-      ? totalBulat
-      : Math.max(0, Math.min(Math.round(Number(dibayar) || 0), totalBulat))
+    // B12: dibayar-awal melebihi total DITOLAK (bukan di-clamp diam-diam).
+    // dibayarAwal == total (lunas penuh di awal) tetap diizinkan.
+    if (!tunai) {
+      const cekDibayar = validasiDibayarAwal(totalBulat, Number(dibayar) || 0)
+      if (!cekDibayar.ok) throw new Error(cekDibayar.pesan)
+    }
+    const dibayarAwal = tunai ? totalBulat : Math.max(0, Math.round(Number(dibayar) || 0))
     const sisaHutang = tunai ? 0 : hitungSisaHutang(totalBulat, dibayarAwal, 0)
     const statusBayar = statusBayarDariSisa(sisaHutang)
 
@@ -530,9 +535,12 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
     const dateKey = todayKeyJakarta()
     const tunai = caraBayar !== 'utang'
     const totalBulat = Math.round(total)
-    const dibayarAwal = tunai
-      ? totalBulat
-      : Math.max(0, Math.min(Math.round(Number(dibayar) || 0), totalBulat))
+    // B12: dibayar-awal melebihi total DITOLAK (bukan di-clamp diam-diam).
+    if (!tunai) {
+      const cekDibayar = validasiDibayarAwal(totalBulat, Number(dibayar) || 0)
+      if (!cekDibayar.ok) throw new Error(cekDibayar.pesan)
+    }
+    const dibayarAwal = tunai ? totalBulat : Math.max(0, Math.round(Number(dibayar) || 0))
     const sisaHutang = tunai ? 0 : hitungSisaHutang(totalBulat, dibayarAwal, 0)
     const statusBayar = statusBayarDariSisa(sisaHutang)
     const batch = writeBatch(db)
