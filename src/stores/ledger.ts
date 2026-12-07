@@ -23,7 +23,13 @@ import {
 import { getDb, requireOnline } from '../lib/firebase'
 import { money } from '../lib/format'
 import { todayKeyJakarta, withTimeout, WRITE_TIMEOUT_MS } from '../lib/firestore'
-import { alasanBlokirHapus, hitungSisaHutang, isLegacyNote, statusBayarDariSisa } from '../lib/kulakan'
+import {
+  alasanBlokirHapus,
+  hitungSisaHutang,
+  isLegacyNote,
+  statusBayarDariSisa,
+  sudahDibayarSaatUbah,
+} from '../lib/kulakan'
 import type { JournalEntry, StockNote, Supplier, SupplierPayment } from '../types'
 import { assertAdmin } from './auth'
 import { useSettingsStore } from './settings'
@@ -612,11 +618,14 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
         const oldDibayar = Math.round(
           Number(old.dibayar ?? (oldStatus === 'utang' ? 0 : oldTotal)) || 0,
         )
-        const paidLater = paySnap.docs.reduce(
-          (s, d) => s + Math.round(Number((d.data() || {}).amount) || 0),
-          0,
+        const paidLater = paySnap.docs.map((d) =>
+          Math.round(Number((d.data() || {}).amount) || 0),
         )
-        const alreadyPaid = oldDibayar + paidLater
+        // A1: paySnap mencakup SEMUA baris payment note ini — dibayar-awal
+        // (ditulis bersama catatan di saveRestock/addManualPurchaseNote) +
+        // tiap cicilan — jadi Σ baris = total yang sudah dibayar. Rumus lama
+        // oldDibayar + Σ baris menghitung dibayar-awal DUA kali.
+        const alreadyPaid = sudahDibayarSaatUbah(oldDibayar, paidLater)
         if (totalBaru < alreadyPaid)
           throw new Error('Total baru lebih kecil dari yang sudah dibayar')
         const legacy = isLegacyNote({
@@ -667,6 +676,19 @@ export const useLedgerStore = create<LedgerState>()((set) => ({
           patch.sisaHutang = 0
           sesuaikanModal(t, db, oldTotal - totalBaru, serverTimestamp())
         } else if (oldStatus === 'utang') {
+          patch.sisaHutang = totalBaru - alreadyPaid
+          patch.statusBayar = statusBayarDariSisa(patch.sisaHutang)
+          patch.dibayar = oldDibayar
+        } else if (!legacy && oldStatus === 'lunas' && !old.journalId) {
+          // A1: lunas lewat cicilan (statusBayar lunas, journalId null, ada
+          // supplierId). Total baru yang lebih besar dari yang sudah dibayar
+          // membuka hutang lagi. Modal/jurnal TIDAK disentuh — sama seperti
+          // cabang utang: kas sudah dihitung saat dibayar-awal/cicilan,
+          // selisih total = hutang baru, bukan kas. Field `dibayar` tetap
+          // dibayar-awal (artinya tak berubah); invarian total = Σ payment +
+          // sisaHutang terjaga karena alreadyPaid = Σ baris payment.
+          // Catatan legacy (lunas, tanpa journalId, tanpa supplierId) tetap
+          // jatuh lewat semua cabang — sengaja, di luar lingkup A1.
           patch.sisaHutang = totalBaru - alreadyPaid
           patch.statusBayar = statusBayarDariSisa(patch.sisaHutang)
           patch.dibayar = oldDibayar
