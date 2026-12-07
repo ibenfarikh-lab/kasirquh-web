@@ -533,6 +533,7 @@ interface LocalAdminState {
 
   subscribeAll: () => () => void
   subscribeJournal: () => () => void
+  subscribeSuppliers: () => () => void
   subscribeOrders: () => () => void
   subscribeCustomers: () => () => void
   subscribeRumpi: () => () => void
@@ -985,6 +986,7 @@ function buildAdminState(): LocalAdminState {
 
     subscribeAll: noopUnsub,
     subscribeJournal: noopUnsub,
+    subscribeSuppliers: () => useLedgerStore.getState().subscribeSuppliers(),
     subscribeOrders: noopUnsub,
     subscribeCustomers: noopUnsub,
     subscribeRumpi: noopUnsub,
